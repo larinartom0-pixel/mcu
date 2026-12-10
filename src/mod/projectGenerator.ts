@@ -14289,6 +14289,9 @@ public final class ModUpdater {
 	private static volatile boolean started = false;
 	private static volatile boolean hookRegistered = false;
 	private static volatile boolean joinMessageShown = false;
+	private static volatile boolean mobileEnvironment = false;
+	private static volatile boolean mobileApplying = false;
+	private static volatile boolean mobileApplied = false;
 	private static volatile long bannerUntilMs = 0L;
 
 	private ModUpdater() {
@@ -14307,6 +14310,9 @@ public final class ModUpdater {
 		ModContainer container = containerOpt.get();
 		currentVersion = container.getMetadata().getVersion().getFriendlyString();
 
+		String mobileSignal = detectMobileSignal();
+		mobileEnvironment = !mobileSignal.isEmpty();
+
 		updatesDir = FabricLoader.getInstance().getConfigDir().resolve("mine_cu_updates");
 		try {
 			Files.createDirectories(updatesDir);
@@ -14315,7 +14321,7 @@ public final class ModUpdater {
 		cleanupTempArtifacts();
 		checkJustUpdatedMarker();
 
-		log("Init ModUpdater: currentVersion=" + currentVersion + ", dev=" + FabricLoader.getInstance().isDevelopmentEnvironment());
+		log("Init ModUpdater: currentVersion=" + currentVersion + ", dev=" + FabricLoader.getInstance().isDevelopmentEnvironment() + ", mobile=" + mobileEnvironment + (mobileSignal.isEmpty() ? "" : " (" + mobileSignal + ")"));
 
 		if (currentVersion.contains("\${")) {
 			log("Skipped: unexpanded dev version.");
@@ -14400,7 +14406,9 @@ public final class ModUpdater {
 			label = "Mine:CU v" + latestVersion + " · завантаження" + pct;
 			accent = 0xFFE5A030;
 		} else if (s == Status.READY && !latestVersion.isEmpty()) {
-			label = "Mine:CU v" + latestVersion + " готово · перезапустіть гру";
+			label = mobileEnvironment
+				? ("Mine:CU v" + latestVersion + " готово · натисніть кнопку")
+				: ("Mine:CU v" + latestVersion + " готово · перезапустіть гру");
 			accent = 0xFF3FB950;
 		} else if (s == Status.JUST_UPDATED && now < bannerUntilMs) {
 			label = "Mine:CU оновлено до v" + currentVersion;
@@ -14427,6 +14435,50 @@ public final class ModUpdater {
 		context.fill(x, y, x + 2, y + boxH, accent);
 		context.drawBorder(x, y, boxW, boxH, 0x99303B47);
 		context.drawTextWithShadow(textRenderer, label, x + 7, y + 5, textColor);
+	}
+
+	public static boolean isMobileEnvironment() {
+		return mobileEnvironment;
+	}
+
+	public static boolean shouldShowMobileUpdateButton() {
+		return mobileEnvironment && status == Status.READY && stagedJarPath != null && !latestVersion.isEmpty();
+	}
+
+	public static boolean isMobileButtonActive() {
+		return shouldShowMobileUpdateButton() && !mobileApplying && !mobileApplied;
+	}
+
+	public static String getMobileButtonLabel() {
+		if (mobileApplying || mobileApplied) {
+			return "Оновлення... вихід";
+		}
+		if (!latestVersion.isEmpty()) {
+			return "Оновити v" + latestVersion + " (вихід)";
+		}
+		return "Оновити і вийти";
+	}
+
+	public static void applyMobileUpdateAndExit() {
+		if (!mobileEnvironment || mobileApplying || mobileApplied) {
+			return;
+		}
+		if (status != Status.READY || stagedJarPath == null) {
+			return;
+		}
+		mobileApplying = true;
+		boolean ok = applyUpdatePureJava();
+		if (ok) {
+			MinecraftClient client = MinecraftClient.getInstance();
+			if (client != null) {
+				client.scheduleStop();
+			}
+		} else {
+			mobileApplying = false;
+			errorNote = "не вдалося замінити .jar";
+			status = Status.ERROR;
+			bannerUntilMs = System.currentTimeMillis() + 25_000L;
+		}
 	}
 
 	private static void checkAndDownload(String repo) {
@@ -14671,6 +14723,15 @@ public final class ModUpdater {
 		hookRegistered = true;
 		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 			try {
+				if (mobileApplied) {
+					log("Shutdown hook skipped: mobile update already applied.");
+					return;
+				}
+				if (mobileEnvironment) {
+					log("Shutdown hook executing pure-Java mobile update.");
+					applyUpdatePureJava();
+					return;
+				}
 				Path staged = stagedJarPath;
 				Path oldJar = currentJarPath;
 				if (staged == null || oldJar == null || !Files.isRegularFile(staged)) {
@@ -14702,6 +14763,71 @@ public final class ModUpdater {
 				MineCuMod.LOGGER.error("[Mine:CU Updater] Не вдалося запустити скрипт заміни .jar при виході", e);
 			}
 		}, "MineCU-ApplyUpdate"));
+	}
+
+	private static synchronized boolean applyUpdatePureJava() {
+		if (mobileApplied) {
+			return true;
+		}
+		try {
+			Path staged = stagedJarPath;
+			Path oldJar = currentJarPath;
+			if (staged == null || oldJar == null || !Files.isRegularFile(staged)) {
+				log("Pure-Java apply skipped: staged=" + staged + ", oldJar=" + oldJar);
+				return false;
+			}
+			Path modsDir = oldJar.toAbsolutePath().normalize().getParent();
+			if (modsDir == null || !Files.isDirectory(modsDir)) {
+				log("Pure-Java apply failed: invalid modsDir=" + modsDir);
+				return false;
+			}
+			Path normalizedOld = oldJar.toAbsolutePath().normalize();
+			Path normalizedTarget = modsDir.resolve(staged.getFileName().toString()).toAbsolutePath().normalize();
+
+			if (updatesDir != null) {
+				Files.createDirectories(updatesDir);
+				Files.writeString(updatesDir.resolve(".just_updated"), latestVersion, StandardCharsets.UTF_8);
+			}
+
+			log("Pure-Java apply starting: old=" + normalizedOld + ", staged=" + staged + ", target=" + normalizedTarget);
+			if (!normalizedOld.equals(normalizedTarget)) {
+				Files.deleteIfExists(normalizedOld);
+			}
+
+			try {
+				Files.move(staged, normalizedTarget, StandardCopyOption.REPLACE_EXISTING);
+			} catch (IOException moveErr) {
+				log("Pure-Java move failed (" + moveErr.getMessage() + "), trying copy fallback.");
+				Files.copy(staged, normalizedTarget, StandardCopyOption.REPLACE_EXISTING);
+				Files.deleteIfExists(staged);
+			}
+
+			try (DirectoryStream<Path> stream = Files.newDirectoryStream(modsDir, "*.jar")) {
+				for (Path entry : stream) {
+					Path normEntry = entry.toAbsolutePath().normalize();
+					if (normEntry.equals(normalizedTarget)) {
+						continue;
+					}
+					String lower = entry.getFileName().toString().toLowerCase(Locale.ROOT);
+					if (lower.startsWith("mine_cu")
+						&& !lower.endsWith("-sources.jar")
+						&& !lower.endsWith("-dev.jar")) {
+						Files.deleteIfExists(normEntry);
+						log("Removed duplicate jar: " + normEntry);
+					}
+				}
+			} catch (Exception cleanupErr) {
+				log("Pure-Java duplicate cleanup warning: " + cleanupErr.getMessage());
+			}
+
+			mobileApplied = true;
+			log("Pure-Java apply succeeded: " + normalizedTarget);
+			return true;
+		} catch (Exception e) {
+			log("Pure-Java apply failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+			MineCuMod.LOGGER.error("[Mine:CU Updater] Помилка мобільного оновлення .jar", e);
+			return false;
+		}
 	}
 
 	private static void launchWindowsUpdater(long pid, Path oldJar, Path staged, Path targetJar, Path modsDir) throws Exception {
@@ -15024,6 +15150,53 @@ public final class ModUpdater {
 		return res;
 	}
 
+	private static String detectMobileSignal() {
+		String[] envKeys = {
+			"ANDROID_ROOT", "ANDROID_DATA", "POJAV_ENVIRON", "POJAV_RENDERER",
+			"POJAV_NATIVEDIR", "FCL_VERSION_CODE", "ZALITH_VERSION", "ZALITH_NATIVEDIR",
+			"MOJO_RENDERER", "FOLD_CRAFT_LAUNCHER"
+		};
+		for (String key : envKeys) {
+			try {
+				String val = System.getenv(key);
+				if (val != null && !val.isBlank()) {
+					return "env:" + key;
+				}
+			} catch (Exception ignored) {
+			}
+		}
+		try {
+			if (Files.exists(Path.of("/system/build.prop"))) {
+				return "file:/system/build.prop";
+			}
+		} catch (Exception ignored) {
+		}
+		String[] propKeys = {"os.name", "java.vendor", "java.vm.name", "java.specification.vendor"};
+		for (String key : propKeys) {
+			String val = System.getProperty(key, "").toLowerCase(Locale.ROOT);
+			if (val.contains("android") || val.contains("dalvik")) {
+				return "prop:" + key;
+			}
+		}
+		try {
+			Path gameDir = FabricLoader.getInstance().getGameDir();
+			if (gameDir != null) {
+				String pathLower = gameDir.toAbsolutePath().toString().toLowerCase(Locale.ROOT);
+				if (pathLower.contains("/android/data/")
+					|| pathLower.contains("pojav")
+					|| pathLower.contains("zalith")
+					|| pathLower.contains("foldcraft")
+					|| pathLower.contains("net.kdt.pojavlaunch")
+					|| pathLower.contains("com.tungsten.fcl")
+					|| pathLower.contains("movtery.zalith")) {
+					return "path:gameDir";
+				}
+			}
+		} catch (Exception ignored) {
+		}
+		return "";
+	}
+
 	private static synchronized void log(String message) {
 		if (updatesDir == null) {
 			return;
@@ -15061,21 +15234,72 @@ import com.minecu.client.ModUpdater;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(TitleScreen.class)
 public abstract class TitleScreenMixin extends Screen {
+	@Unique
+	private ButtonWidget minecu$mobileUpdateButton;
+
+	@Unique
+	private String minecu$lastMobileButtonLabel = "";
+
 	protected TitleScreenMixin(Text title) {
 		super(title);
+	}
+
+	@Inject(method = "init", at = @At("TAIL"))
+	private void minecu$initMobileUpdaterButton(CallbackInfo ci) {
+		if (!ModUpdater.isMobileEnvironment()) {
+			this.minecu$mobileUpdateButton = null;
+			return;
+		}
+		int btnW = Math.min(184, Math.max(110, this.width - 16));
+		int btnH = 20;
+		int x = Math.max(6, this.width - btnW - 8);
+		int y = 29;
+		String label = ModUpdater.getMobileButtonLabel();
+		this.minecu$lastMobileButtonLabel = label;
+		this.minecu$mobileUpdateButton = this.addDrawableChild(
+			ButtonWidget.builder(Text.literal(label), button -> {
+				button.active = false;
+				ModUpdater.applyMobileUpdateAndExit();
+			}).dimensions(x, y, btnW, btnH).build()
+		);
+		this.minecu$syncMobileUpdaterButton();
+	}
+
+	@Inject(method = "render", at = @At("HEAD"))
+	private void minecu$syncMobileUpdaterBeforeRender(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+		this.minecu$syncMobileUpdaterButton();
 	}
 
 	@Inject(method = "render", at = @At("TAIL"))
 	private void minecu$renderUpdaterBanner(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
 		ModUpdater.renderTitleBanner(context, this.width, this.height, this.textRenderer);
+	}
+
+	@Unique
+	private void minecu$syncMobileUpdaterButton() {
+		if (this.minecu$mobileUpdateButton == null) {
+			return;
+		}
+		boolean show = ModUpdater.shouldShowMobileUpdateButton();
+		this.minecu$mobileUpdateButton.visible = show;
+		this.minecu$mobileUpdateButton.active = ModUpdater.isMobileButtonActive();
+		if (show) {
+			String label = ModUpdater.getMobileButtonLabel();
+			if (!label.equals(this.minecu$lastMobileButtonLabel)) {
+				this.minecu$lastMobileButtonLabel = label;
+				this.minecu$mobileUpdateButton.setMessage(Text.literal(label));
+			}
+		}
 	}
 }
 `,
