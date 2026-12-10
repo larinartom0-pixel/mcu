@@ -568,6 +568,7 @@ import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.ItemStack;
@@ -1185,6 +1186,18 @@ public class MineCuMod implements ModInitializer {
 								);
 								return 1;
 							})))
+					.then(CommandManager.literal("version")
+						.executes(context -> {
+							String ver = FabricLoader.getInstance()
+								.getModContainer(MOD_ID)
+								.map(c -> c.getMetadata().getVersion().getFriendlyString())
+								.orElse("unknown");
+							context.getSource().sendFeedback(
+								() -> Text.literal("§6[Mine:CU] §fВстановлена версія: §av" + ver),
+								false
+							);
+							return 1;
+						}))
 			);
 		});
 
