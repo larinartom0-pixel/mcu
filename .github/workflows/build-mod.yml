@@ -1,0 +1,95 @@
+name: Build Mine:CU Mod (.jar)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-mod:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Ensure ffmpeg for audio conversion
+        run: which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+
+      - name: Determine Mod Version
+        run: |
+          PATCH="${{ github.run_number }}"
+          MOD_VER="1.0.${PATCH}"
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            while git ls-remote --tags origin "refs/tags/v${MOD_VER}" 2>/dev/null | grep -q .; do
+              PATCH=$((PATCH + 1))
+              MOD_VER="1.0.${PATCH}"
+            done
+          fi
+          echo "MOD_VERSION=${MOD_VER}" >> "$GITHUB_ENV"
+          echo "Building Mine:CU version ${MOD_VER}"
+
+      - name: Generate Fabric mod workspace
+        env:
+          MOD_VERSION: ${{ env.MOD_VERSION }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: npx --yes tsx@4.21.0 scripts/export-mod.ts dist-mod
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+          gradle-home-cache-cleanup: true
+
+      - name: Build Mod JAR
+        working-directory: dist-mod
+        run: gradle build --no-daemon -PmodVersion="${{ env.MOD_VERSION }}" -PgithubRepo="${{ github.repository }}"
+
+      - name: Collect Mod JARs
+        run: |
+          mkdir -p mod-release
+          cp dist-mod/build/libs/*.jar mod-release/
+          ls -lh mod-release/
+
+      - name: Upload Mod JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mine-cu-${{ env.MOD_VERSION }}-fabric-1.21.1
+          path: mod-release/*.jar
+          retention-days: 30
+
+      - name: Publish Versioned Release
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ env.MOD_VERSION }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" mod-release/*.jar --clobber
+          else
+            gh release create "${TAG}" mod-release/*.jar \
+              --target "${{ github.sha }}" \
+              --title "Mine:CU ${TAG}" \
+              --notes "Автозбірка Fabric мода Mine:CU (1.21.1) версії ${TAG} із коміту ${GITHUB_SHA::7}. Поклади mine_cu-${{ env.MOD_VERSION }}.jar (без -sources) та Fabric API 1.21.1 у папку mods/." \
+              --latest
+          fi
