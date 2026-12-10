@@ -118,7 +118,7 @@ loom_version=1.8-SNAPSHOT
 mod_version=1.0.0
 maven_group=com.minecu
 archives_base_name=mine_cu
-github_repo=
+github_repo=larinartom0-pixel/mcu
 
 # Dependencies
 fabric_version=0.107.0+1.21.1
@@ -14890,6 +14890,9 @@ public final class ModUpdater {
 		if (cv != null && cv.getType() == CustomValue.CvType.STRING) {
 			bakedRepo = normalizeRepoSlug(cv.getAsString());
 		}
+		if (bakedRepo.isEmpty()) {
+			bakedRepo = "larinartom0-pixel/mcu";
+		}
 
 		Path cfgPath = FabricLoader.getInstance().getConfigDir().resolve("mine_cu_updater.properties");
 		Properties props = new Properties();
@@ -14901,17 +14904,19 @@ public final class ModUpdater {
 		}
 
 		String configuredRepo = normalizeRepoSlug(props.getProperty("github_repo", ""));
-		String effectiveRepo = configuredRepo.isEmpty() ? bakedRepo : configuredRepo;
+		boolean customOverride = Boolean.parseBoolean(props.getProperty("custom_repo_override", "false").trim());
+		String effectiveRepo = (customOverride && !configuredRepo.isEmpty()) ? configuredRepo : bakedRepo;
 		boolean autoUpdate = Boolean.parseBoolean(props.getProperty("auto_update", "true").trim());
 
-		boolean needsWrite = !Files.isRegularFile(cfgPath) || (configuredRepo.isEmpty() && !bakedRepo.isEmpty());
+		boolean needsWrite = !Files.isRegularFile(cfgPath) || (!customOverride && !effectiveRepo.equalsIgnoreCase(configuredRepo));
 		if (needsWrite && !effectiveRepo.isEmpty()) {
 			try {
 				Files.createDirectories(cfgPath.getParent());
 				String content =
 					"# Налаштування автооновлення Mine:CU з GitHub Releases\\n"
 					+ "github_repo=" + effectiveRepo + "\\n"
-					+ "auto_update=" + autoUpdate + "\\n";
+					+ "auto_update=" + autoUpdate + "\\n"
+					+ "custom_repo_override=" + customOverride + "\\n";
 				Files.writeString(cfgPath, content, StandardCharsets.UTF_8);
 			} catch (Exception ignored) {
 			}
