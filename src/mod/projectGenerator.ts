@@ -7594,16 +7594,16 @@ public class LayerZeroLabBuilder {
 			return -1;
 		}
 
-		// Мінімальна висота стелі — від 6 блоків над головою (без низьких нір під бедроком)
+		// Мінімальна висота стелі — від 4 блоків над головою
 		int ceiling = 0;
-		for (int dy = 2; dy <= 20; dy++) {
+		for (int dy = 2; dy <= 18; dy++) {
 			BlockState st = layerOne.getBlockState(feet.up(dy));
 			if (!st.isAir() || !st.getFluidState().isEmpty()) {
 				break;
 			}
 			ceiling++;
 		}
-		if (ceiling < 6) {
+		if (ceiling < 4) {
 			return -1;
 		}
 
@@ -7614,7 +7614,7 @@ public class LayerZeroLabBuilder {
 				if (dx == 0 && dz == 0) {
 					continue;
 				}
-				for (int dy : new int[]{1, 3, 5}) {
+				for (int dy : new int[]{1, 2, 4}) {
 					BlockState st = layerOne.getBlockState(feet.add(dx, dy, dz));
 					if (st.isAir() && st.getFluidState().isEmpty()) {
 						innerAir++;
@@ -7622,7 +7622,7 @@ public class LayerZeroLabBuilder {
 				}
 			}
 		}
-		if (innerAir < 17) {
+		if (innerAir < 10) {
 			return -1;
 		}
 
@@ -7633,7 +7633,7 @@ public class LayerZeroLabBuilder {
 				if (dx == 0 && dz == 0) {
 					continue;
 				}
-				for (int dy : new int[]{2, 5}) {
+				for (int dy : new int[]{1, 3}) {
 					BlockState st = layerOne.getBlockState(feet.add(dx, dy, dz));
 					if (st.isAir() && st.getFluidState().isEmpty()) {
 						outerAir++;
@@ -7649,7 +7649,7 @@ public class LayerZeroLabBuilder {
 		BlockPos bestPos = null;
 		int bestScore = -1;
 
-		// 1. Шукаємо максимально відкриту й високу залу у верхньо-середній частині Шару 1 (Y=272 вниз до Y=150)
+		// 1. Шукаємо зручну й безпечну залу у верхній частині Шару 1 (Y=272 вниз до Y=120)
 		for (int radius = 0; radius <= 56; radius += 4) {
 			for (int x = -radius; x <= radius; x += 4) {
 				for (int z = -radius; z <= radius; z += 4) {
@@ -7657,13 +7657,13 @@ public class LayerZeroLabBuilder {
 						continue;
 					}
 					layerOne.getChunk(Math.floorDiv(x, 16), Math.floorDiv(z, 16));
-					for (int y = 272; y >= 150; y -= 2) {
+					for (int y = 272; y >= 120; y -= 2) {
 						BlockPos feet = new BlockPos(x, y, z);
 						int score = measureOpennessScore(layerOne, feet);
 						if (score > bestScore) {
 							bestScore = score;
 							bestPos = feet;
-							if (score >= 62) {
+							if (score >= 48) {
 								return finalizeSafePos(layerOne, bestPos);
 							}
 						}
@@ -7893,7 +7893,12 @@ public class LayerOneFeatures {
 			|| state.isOf(ModBlocks.OVERGROWN_SLATE)
 			|| state.isOf(ModBlocks.BUNKER_CONCRETE)
 			|| state.isOf(ModBlocks.MOSSY_BUNKER_CONCRETE)
-			|| state.isOf(ModBlocks.MOSSY_SLATE_BRICKS);
+			|| state.isOf(ModBlocks.MOSSY_SLATE_BRICKS)
+			|| state.isOf(Blocks.DIRT)
+			|| state.isOf(Blocks.COARSE_DIRT)
+			|| state.isOf(Blocks.CLAY)
+			|| state.isOf(Blocks.GRAVEL)
+			|| state.isOf(Blocks.TUFF);
 	}
 
 	private static boolean isHazardOrProtected(BlockState state) {
@@ -8000,29 +8005,11 @@ public class LayerOneFeatures {
 				ModBlocks.GEOTREE.getDefaultState().with(GeotreeBlock.HALF, DoubleBlockHalf.UPPER).with(GeotreeBlock.FRUITS, true),
 				Block.NOTIFY_LISTENERS
 			);
-
-			// Додатковий мох та ліхен навколо коріння
-			for (int i = 0; i < 3; i++) {
-				BlockPos side = pos.add(random.nextInt(5) - 2, 0, random.nextInt(5) - 2);
-				if (side.equals(pos)) continue;
-				if (world.getBlockState(side).isAir()
-					&& world.getBlockState(side).getFluidState().isEmpty()
-					&& isBaseStoneFloor(world.getBlockState(side.down()))) {
-					world.setBlockState(side.down(), ModBlocks.OVERGROWN_SLATE.getDefaultState(), Block.NOTIFY_LISTENERS);
-					if (random.nextInt(3) == 0) {
-						world.setBlockState(
-							side,
-							(random.nextBoolean() ? ModBlocks.PALE_LICHEN_CLUSTER : ModBlocks.GLOW_PLANT).getDefaultState(),
-							Block.NOTIFY_LISTENERS
-						);
-					}
-				}
-			}
 			return true;
 		}
 	}
 
-	// 2. Печерна флора, спори, завали та звисаючі кабелі
+	// 2. Печерна флора, спори, завали та звисаючі кабелі (стримано, без надмірної кількості зелені)
 	public static class CavernFloraFeature extends Feature<DefaultFeatureConfig> {
 		public CavernFloraFeature() {
 			super(DefaultFeatureConfig.CODEC);
@@ -8039,14 +8026,14 @@ public class LayerOneFeatures {
 			if (!floors.isEmpty()) {
 				BlockPos base = pickRandom(floors, random);
 				int roll = random.nextInt(100);
-				if (roll < 36) {
-					world.setBlockState(base, ModBlocks.GLOW_PLANT.getDefaultState(), Block.NOTIFY_LISTENERS);
-				} else if (roll < 64) {
-					world.setBlockState(base, ModBlocks.PALE_LICHEN_CLUSTER.getDefaultState(), Block.NOTIFY_LISTENERS);
-				} else if (roll < 82) {
-					world.setBlockState(base, ModBlocks.CAVE_SPORE_BULB.getDefaultState(), Block.NOTIFY_LISTENERS);
-				} else {
+				if (roll < 52) {
 					world.setBlockState(base, ModBlocks.RUBBLE_PILE.getDefaultState(), Block.NOTIFY_LISTENERS);
+				} else if (roll < 74) {
+					world.setBlockState(base, ModBlocks.PALE_LICHEN_CLUSTER.getDefaultState(), Block.NOTIFY_LISTENERS);
+				} else if (roll < 89) {
+					world.setBlockState(base, ModBlocks.GLOW_PLANT.getDefaultState(), Block.NOTIFY_LISTENERS);
+				} else {
+					world.setBlockState(base, ModBlocks.CAVE_SPORE_BULB.getDefaultState(), Block.NOTIFY_LISTENERS);
 				}
 				placed = true;
 			}
@@ -8270,13 +8257,13 @@ public class LayerOneFeatures {
 				return false;
 			}
 
-			int variant = random.nextInt(3);
+			int variant = random.nextInt(4);
 			if (variant == 0) {
 				// Варіант А: блокпост / склад 5x5
 				for (int dx = -2; dx <= 2; dx++) {
 					for (int dz = -2; dz <= 2; dz++) {
 						BlockPos floor = center.add(dx, -1, dz);
-						BlockState floorBlock = random.nextInt(3) == 0
+						BlockState floorBlock = random.nextInt(4) == 0
 							? ModBlocks.MOSSY_BUNKER_CONCRETE.getDefaultState()
 							: ModBlocks.BUNKER_CONCRETE.getDefaultState();
 						world.setBlockState(floor, floorBlock, Block.NOTIFY_LISTENERS);
@@ -8291,7 +8278,7 @@ public class LayerOneFeatures {
 						int height = 2 + random.nextInt(2);
 						for (int dy = 0; dy < height; dy++) {
 							BlockState wall = dy == 0
-								? ModBlocks.OVERGROWN_BUNKER_PANEL.getDefaultState()
+								? ModBlocks.LAB_WALL_PANEL.getDefaultState()
 								: ModBlocks.RUSTY_METAL_BEAM.getDefaultState().with(PillarBlock.AXIS, Direction.Axis.Y);
 							world.setBlockState(center.add(sx, dy, sz), wall, Block.NOTIFY_LISTENERS);
 						}
@@ -8341,7 +8328,7 @@ public class LayerOneFeatures {
 				// Варіант Б: розбитий технічний місток із решіткою та джам-падом
 				for (int dx = -2; dx <= 2; dx++) {
 					for (int dz = -2; dz <= 2; dz++) {
-						world.setBlockState(center.add(dx, -1, dz), ModBlocks.MOSSY_SLATE_BRICKS.getDefaultState(), Block.NOTIFY_LISTENERS);
+						world.setBlockState(center.add(dx, -1, dz), ModBlocks.BUNKER_CONCRETE.getDefaultState(), Block.NOTIFY_LISTENERS);
 						for (int dy = 0; dy <= 3; dy++) {
 							world.setBlockState(center.add(dx, dy, dz), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
 						}
@@ -8363,11 +8350,11 @@ public class LayerOneFeatures {
 				);
 				world.setBlockState(center.add(-2, 0, 1), ModBlocks.RUSTY_BARREL.getDefaultState(), Block.NOTIFY_LISTENERS);
 				world.setBlockState(center.add(0, 0, 2), ModBlocks.JUMP_PAD.getDefaultState(), Block.NOTIFY_LISTENERS);
-			} else {
-				// Варіант В: зарослий відсік сховища
+			} else if (variant == 2) {
+				// Варіант В: старий відсік сховища
 				for (int dx = -1; dx <= 2; dx++) {
 					for (int dz = -1; dz <= 2; dz++) {
-						world.setBlockState(center.add(dx, -1, dz), ModBlocks.OVERGROWN_BUNKER_PANEL.getDefaultState(), Block.NOTIFY_LISTENERS);
+						world.setBlockState(center.add(dx, -1, dz), ModBlocks.BUNKER_CONCRETE.getDefaultState(), Block.NOTIFY_LISTENERS);
 						for (int dy = 0; dy <= 2; dy++) {
 							world.setBlockState(center.add(dx, dy, dz), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
 						}
@@ -8378,11 +8365,42 @@ public class LayerOneFeatures {
 					ModBlocks.SCAVENGE_CRATE.getDefaultState().with(ScavengeCrateBlock.FACING, HORIZONTALS[random.nextInt(4)]),
 					Block.NOTIFY_LISTENERS
 				);
-				world.setBlockState(center.add(1, 0, 1), ModBlocks.CAVE_SPORE_BULB.getDefaultState(), Block.NOTIFY_LISTENERS);
+				world.setBlockState(center.add(1, 0, 1), ModBlocks.RUSTY_BARREL.getDefaultState(), Block.NOTIFY_LISTENERS);
 				world.setBlockState(center.add(2, 0, 0), ModBlocks.RUBBLE_PILE.getDefaultState(), Block.NOTIFY_LISTENERS);
-				if (random.nextBoolean()) {
-					world.setBlockState(center.add(0, 0, 2), ModBlocks.PALE_LICHEN_CLUSTER.getDefaultState(), Block.NOTIFY_LISTENERS);
+			} else {
+				// Варіант Г: пошкоджена металева капсула/відсік (як на MAP 1)
+				for (int dx = -2; dx <= 2; dx++) {
+					for (int dz = -2; dz <= 2; dz++) {
+						world.setBlockState(center.add(dx, -1, dz), ModBlocks.LAB_WALL_PANEL.getDefaultState(), Block.NOTIFY_LISTENERS);
+						world.setBlockState(center.add(dx, 3, dz), ModBlocks.BUNKER_CONCRETE.getDefaultState(), Block.NOTIFY_LISTENERS);
+						for (int dy = 0; dy <= 2; dy++) {
+							boolean edge = Math.abs(dx) == 2 || Math.abs(dz) == 2;
+							if (!edge) {
+								world.setBlockState(center.add(dx, dy, dz), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+							} else if (dy == 1 && (dx == 0 || dz == 0)) {
+								world.setBlockState(
+									center.add(dx, dy, dz),
+									(random.nextBoolean() ? ModBlocks.CRACKED_LAB_GLASS : Blocks.AIR).getDefaultState(),
+									Block.NOTIFY_LISTENERS
+								);
+							} else if (!(dx == 0 && dz == 2 && dy <= 1)) {
+								world.setBlockState(center.add(dx, dy, dz), ModBlocks.LAB_WALL_PANEL.getDefaultState(), Block.NOTIFY_LISTENERS);
+							} else {
+								world.setBlockState(center.add(dx, dy, dz), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+							}
+						}
+					}
 				}
+				world.setBlockState(
+					center.add(0, 0, 0),
+					ModBlocks.SCAVENGE_CRATE.getDefaultState().with(ScavengeCrateBlock.FACING, Direction.SOUTH),
+					Block.NOTIFY_LISTENERS
+				);
+				world.setBlockState(
+					center.add(1, 1, -1),
+					ModBlocks.LAB_EMERGENCY_LIGHT.getDefaultState().with(LabEmergencyLightBlock.FACING, Direction.SOUTH),
+					Block.NOTIFY_LISTENERS
+				);
 			}
 			return true;
 		}
@@ -8550,6 +8568,179 @@ public class LayerOneFeatures {
 
 		return true;
 	}
+
+	// 9. Геологічні поклади в породах (земля, глина, гравій, потрісканий сланець — як на MAP 1)
+	public static class CavernGeologyPatchFeature extends Feature<DefaultFeatureConfig> {
+		public CavernGeologyPatchFeature() {
+			super(DefaultFeatureConfig.CODEC);
+		}
+
+		@Override
+		public boolean generate(FeatureContext<DefaultFeatureConfig> context) {
+			StructureWorldAccess world = context.getWorld();
+			BlockPos origin = context.getOrigin();
+			Random random = context.getRandom();
+
+			int chunkMinX = origin.getX() & ~15;
+			int chunkMinZ = origin.getZ() & ~15;
+			int px = chunkMinX + random.nextInt(16);
+			int pz = chunkMinZ + random.nextInt(16);
+			int py = -44 + random.nextInt(328);
+
+			BlockPos center = new BlockPos(px, py, pz);
+			if (!isBaseStoneFloor(world.getBlockState(center))) {
+				return false;
+			}
+
+			int roll = random.nextInt(100);
+			BlockState primary;
+			BlockState secondary;
+			if (roll < 36) {
+				primary = Blocks.COARSE_DIRT.getDefaultState();
+				secondary = Blocks.DIRT.getDefaultState();
+			} else if (roll < 62) {
+				primary = Blocks.GRAVEL.getDefaultState();
+				secondary = ModBlocks.CRACKED_CAVERN_SLATE.getDefaultState();
+			} else if (roll < 82) {
+				primary = Blocks.CLAY.getDefaultState();
+				secondary = Blocks.TUFF.getDefaultState();
+			} else {
+				primary = ModBlocks.CRACKED_CAVERN_SLATE.getDefaultState();
+				secondary = ModBlocks.BUNKER_CONCRETE.getDefaultState();
+			}
+
+			int rx = 2 + random.nextInt(3);
+			int ry = 1 + random.nextInt(2);
+			int rz = 2 + random.nextInt(3);
+			int replaced = 0;
+			BlockPos.Mutable m = new BlockPos.Mutable();
+			for (int dx = -rx; dx <= rx; dx++) {
+				for (int dy = -ry; dy <= ry; dy++) {
+					for (int dz = -rz; dz <= rz; dz++) {
+						double norm = (dx * dx) / (double) (rx * rx + 0.5)
+							+ (dy * dy) / (double) (ry * ry + 0.5)
+							+ (dz * dz) / (double) (rz * rz + 0.5);
+						if (norm > 1.05) {
+							continue;
+						}
+						m.set(px + dx, py + dy, pz + dz);
+						if (m.getY() < -56 || m.getY() > 304) {
+							continue;
+						}
+						BlockState existing = world.getBlockState(m);
+						if (isBaseStoneFloor(existing) && !isHazardOrProtected(existing)) {
+							world.setBlockState(m, random.nextInt(4) == 0 ? secondary : primary, Block.NOTIFY_LISTENERS);
+							replaced++;
+						}
+					}
+				}
+			}
+			return replaced > 0;
+		}
+	}
+
+	// 10. Дерев'яні риштування, містки та спускні драбини між ярусами печери (безпечний спуск)
+	public static class WoodenScaffoldingFeature extends Feature<DefaultFeatureConfig> {
+		public WoodenScaffoldingFeature() {
+			super(DefaultFeatureConfig.CODEC);
+		}
+
+		@Override
+		public boolean generate(FeatureContext<DefaultFeatureConfig> context) {
+			StructureWorldAccess world = context.getWorld();
+			BlockPos origin = context.getOrigin();
+			Random random = context.getRandom();
+
+			BlockPos floor = pickRandom(findCaveFloors(world, origin.getX(), origin.getZ(), -40, 290, 3), random);
+			if (floor == null) {
+				return false;
+			}
+
+			// Варіант А: горизонтальний дерев'яний місток від краю уступу через провалля
+			Direction bestEdgeDir = null;
+			for (Direction dir : HORIZONTALS) {
+				BlockPos ahead = floor.offset(dir);
+				if (world.getBlockState(ahead).isAir()
+					&& world.getBlockState(ahead.down()).isAir()
+					&& world.getBlockState(ahead.down(2)).isAir()) {
+					bestEdgeDir = dir;
+					break;
+				}
+			}
+
+			if (bestEdgeDir != null) {
+				int length = 3 + random.nextInt(5);
+				BlockState planks = Blocks.SPRUCE_PLANKS.getDefaultState();
+				BlockState post = Blocks.SPRUCE_FENCE.getDefaultState();
+
+				int placed = 0;
+				for (int step = 0; step <= length; step++) {
+					BlockPos p = floor.offset(bestEdgeDir, step).down();
+					BlockState current = world.getBlockState(p);
+					if (step > 1 && !current.isAir() && current.isSideSolidFullSquare(world, p, Direction.UP)) {
+						break;
+					}
+					if (!isHazardOrProtected(current)) {
+						world.setBlockState(p, step % 4 == 0 ? Blocks.OAK_PLANKS.getDefaultState() : planks, Block.NOTIFY_LISTENERS);
+						if (world.getBlockState(p.up()).isAir() && world.getBlockState(p.up(2)).isAir()) {
+							placed++;
+						}
+						if (step == 0 || step == length || step % 3 == 0) {
+							// Ставимо опору вниз, якщо під ногами є неглибока підлога
+							for (int down = 1; down <= 8; down++) {
+								BlockPos leg = p.down(down);
+								if (leg.getY() <= -58) break;
+								BlockState legState = world.getBlockState(leg);
+								if (!legState.isAir()) break;
+								world.setBlockState(leg, post, Block.NOTIFY_LISTENERS);
+							}
+						}
+					}
+				}
+				return placed > 0;
+			}
+
+			// Варіант Б: невелика дерев'яна вежа/стійка з драбиною в залі (до 7 блоків угору)
+			int clearHeight = 0;
+			for (int dy = 0; dy <= 8; dy++) {
+				if (world.getBlockState(floor.up(dy)).isAir()) {
+					clearHeight++;
+				} else {
+					break;
+				}
+			}
+			if (clearHeight < 5) {
+				return false;
+			}
+
+			Direction ladderDir = HORIZONTALS[random.nextInt(4)];
+			int towerH = Math.min(clearHeight - 2, 4 + random.nextInt(4));
+			BlockState pole = Blocks.SPRUCE_LOG.getDefaultState();
+			BlockState platform = Blocks.SPRUCE_PLANKS.getDefaultState();
+
+			for (int dy = 0; dy < towerH; dy++) {
+				BlockPos col = floor.up(dy);
+				world.setBlockState(col, pole, Block.NOTIFY_LISTENERS);
+				BlockPos lad = col.offset(ladderDir);
+				if (world.getBlockState(lad).isAir()) {
+					world.setBlockState(
+						lad,
+						Blocks.LADDER.getDefaultState().with(net.minecraft.block.LadderBlock.FACING, ladderDir),
+						Block.NOTIFY_LISTENERS
+					);
+				}
+			}
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					BlockPos top = floor.add(dx, towerH - 1, dz);
+					if (world.getBlockState(top).isAir()) {
+						world.setBlockState(top, platform, Block.NOTIFY_LISTENERS);
+					}
+				}
+			}
+			return true;
+		}
+	}
 }
 `,
   });
@@ -8600,6 +8791,14 @@ public class ModFeatures {
 	public static final Feature<DefaultFeatureConfig> BEDROCK_PLATFORM_FEATURE = register(
 		"bedrock_platform_feature",
 		new LayerOneFeatures.BedrockLayerPlatformFeature()
+	);
+	public static final Feature<DefaultFeatureConfig> CAVERN_GEOLOGY_PATCH_FEATURE = register(
+		"cavern_geology_patch_feature",
+		new LayerOneFeatures.CavernGeologyPatchFeature()
+	);
+	public static final Feature<DefaultFeatureConfig> WOODEN_SCAFFOLDING_FEATURE = register(
+		"wooden_scaffolding_feature",
+		new LayerOneFeatures.WoodenScaffoldingFeature()
 	);
 
 	private static Feature<DefaultFeatureConfig> register(String name, Feature<DefaultFeatureConfig> feature) {
@@ -21093,6 +21292,8 @@ public class ModItemGroups {
     'bunker_ruins_feature',
     'water_pool_feature',
     'bedrock_platform_feature',
+    'cavern_geology_patch_feature',
+    'wooden_scaffolding_feature',
   ]) {
     files.push({
       path: `src/main/resources/data/mine_cu/worldgen/configured_feature/${featureId}.json`,
@@ -21117,10 +21318,27 @@ public class ModItemGroups {
       placement: [{ type: 'minecraft:biome' }],
     },
     {
+      id: 'wooden_scaffolding',
+      feature: 'mine_cu:wooden_scaffolding_feature',
+      placement: [
+        { type: 'minecraft:count', count: 2 },
+        { type: 'minecraft:in_square' },
+        { type: 'minecraft:biome' },
+      ],
+    },
+    {
+      id: 'cavern_geology_patch',
+      feature: 'mine_cu:cavern_geology_patch_feature',
+      placement: [
+        { type: 'minecraft:count', count: 6 },
+        { type: 'minecraft:biome' },
+      ],
+    },
+    {
       id: 'bunker_ruins_common',
       feature: 'mine_cu:bunker_ruins_feature',
       placement: [
-        { type: 'minecraft:rarity_filter', chance: 2 },
+        { type: 'minecraft:rarity_filter', chance: 3 },
         { type: 'minecraft:biome' },
       ],
     },
@@ -21128,7 +21346,7 @@ public class ModItemGroups {
       id: 'bunker_ruins_rare',
       feature: 'mine_cu:bunker_ruins_feature',
       placement: [
-        { type: 'minecraft:rarity_filter', chance: 7 },
+        { type: 'minecraft:rarity_filter', chance: 6 },
         { type: 'minecraft:biome' },
       ],
     },
@@ -21136,7 +21354,7 @@ public class ModItemGroups {
       id: 'water_pool',
       feature: 'mine_cu:water_pool_feature',
       placement: [
-        { type: 'minecraft:rarity_filter', chance: 5 },
+        { type: 'minecraft:rarity_filter', chance: 6 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21145,7 +21363,7 @@ public class ModItemGroups {
       id: 'slate_stalagmite',
       feature: 'mine_cu:slate_stalagmite_feature',
       placement: [
-        { type: 'minecraft:count', count: 3 },
+        { type: 'minecraft:rarity_filter', chance: 2 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21154,7 +21372,7 @@ public class ModItemGroups {
       id: 'slate_stalagmite_dense',
       feature: 'mine_cu:slate_stalagmite_feature',
       placement: [
-        { type: 'minecraft:count', count: 7 },
+        { type: 'minecraft:count', count: 2 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21163,7 +21381,7 @@ public class ModItemGroups {
       id: 'crystal_cluster',
       feature: 'mine_cu:crystal_cluster_feature',
       placement: [
-        { type: 'minecraft:rarity_filter', chance: 2 },
+        { type: 'minecraft:rarity_filter', chance: 5 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21172,7 +21390,7 @@ public class ModItemGroups {
       id: 'crystal_cluster_dense',
       feature: 'mine_cu:crystal_cluster_feature',
       placement: [
-        { type: 'minecraft:count', count: 5 },
+        { type: 'minecraft:count', count: 2 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21181,7 +21399,7 @@ public class ModItemGroups {
       id: 'cavern_trap_patch',
       feature: 'mine_cu:cavern_trap_patch_feature',
       placement: [
-        { type: 'minecraft:rarity_filter', chance: 2 },
+        { type: 'minecraft:rarity_filter', chance: 4 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21190,7 +21408,7 @@ public class ModItemGroups {
       id: 'cavern_trap_patch_dense',
       feature: 'mine_cu:cavern_trap_patch_feature',
       placement: [
-        { type: 'minecraft:count', count: 3 },
+        { type: 'minecraft:rarity_filter', chance: 2 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21199,7 +21417,7 @@ public class ModItemGroups {
       id: 'geotree_dense',
       feature: 'mine_cu:geotree_feature',
       placement: [
-        { type: 'minecraft:count', count: 4 },
+        { type: 'minecraft:rarity_filter', chance: 6 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21208,7 +21426,7 @@ public class ModItemGroups {
       id: 'geotree_rare',
       feature: 'mine_cu:geotree_feature',
       placement: [
-        { type: 'minecraft:rarity_filter', chance: 3 },
+        { type: 'minecraft:rarity_filter', chance: 14 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21217,7 +21435,7 @@ public class ModItemGroups {
       id: 'cavern_flora',
       feature: 'mine_cu:cavern_flora_feature',
       placement: [
-        { type: 'minecraft:count', count: 4 },
+        { type: 'minecraft:rarity_filter', chance: 3 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21226,7 +21444,7 @@ public class ModItemGroups {
       id: 'cavern_flora_dense',
       feature: 'mine_cu:cavern_flora_feature',
       placement: [
-        { type: 'minecraft:count', count: 10 },
+        { type: 'minecraft:count', count: 1 },
         { type: 'minecraft:in_square' },
         { type: 'minecraft:biome' },
       ],
@@ -21249,13 +21467,13 @@ public class ModItemGroups {
     });
   }
 
-  // Custom noise definitions for Layer 1 caves, winding tunnels, strata shelves, and cliff drop-offs
+  // Custom noise definitions for Layer 1 swiss-cheese pockets, connecting tunnels, horizontal terraces, and subtle wall variation
   const layerOneNoiseDefs: Array<{ id: string; firstOctave: number; amplitudes: number[] }> = [
-    { id: 'abyss_chambers', firstOctave: -7, amplitudes: [1.0, 0.55, 0.25] },
-    { id: 'abyss_tunnels_a', firstOctave: -6, amplitudes: [1.0, 0.45] },
-    { id: 'abyss_tunnels_b', firstOctave: -6, amplitudes: [1.0, 0.45] },
-    { id: 'abyss_strata', firstOctave: -6, amplitudes: [1.0, 0.35] },
-    { id: 'abyss_cliffs', firstOctave: -7, amplitudes: [1.0, 0.45] },
+    { id: 'abyss_chambers', firstOctave: -5, amplitudes: [1.0, 0.45] },
+    { id: 'abyss_tunnels_a', firstOctave: -5, amplitudes: [1.0, 0.4] },
+    { id: 'abyss_tunnels_b', firstOctave: -5, amplitudes: [1.0, 0.4] },
+    { id: 'abyss_strata', firstOctave: -5, amplitudes: [1.0, 0.35] },
+    { id: 'abyss_cliffs', firstOctave: -6, amplitudes: [1.0, 0.4] },
   ];
 
   for (const nd of layerOneNoiseDefs) {
@@ -21287,6 +21505,11 @@ public class ModItemGroups {
           'mine_cu:bunker_concrete',
           'mine_cu:mossy_bunker_concrete',
           'mine_cu:mossy_slate_bricks',
+          'minecraft:dirt',
+          'minecraft:coarse_dirt',
+          'minecraft:clay',
+          'minecraft:gravel',
+          'minecraft:tuff',
           'minecraft:stone',
           'minecraft:deepslate',
         ],
@@ -21304,33 +21527,33 @@ public class ModItemGroups {
       {
         type: 'minecraft:cave',
         config: {
-          probability: 0.32,
+          probability: 0.11,
           replaceable: '#mine_cu:cavern_replaceable',
           y: {
             type: 'minecraft:uniform',
             min_inclusive: { absolute: -50 },
-            max_inclusive: { absolute: 300 },
+            max_inclusive: { absolute: 295 },
           },
           lava_level: { above_bottom: 0 },
           horizontal_radius_multiplier: {
             type: 'minecraft:uniform',
-            min_inclusive: 1.4,
-            max_exclusive: 2.8,
+            min_inclusive: 0.85,
+            max_exclusive: 1.35,
           },
           vertical_radius_multiplier: {
             type: 'minecraft:uniform',
-            min_inclusive: 1.2,
-            max_exclusive: 2.1,
+            min_inclusive: 0.65,
+            max_exclusive: 1.05,
           },
           floor_level: {
             type: 'minecraft:uniform',
-            min_inclusive: -0.85,
-            max_exclusive: -0.4,
+            min_inclusive: -0.75,
+            max_exclusive: -0.35,
           },
           yScale: {
             type: 'minecraft:uniform',
-            min_inclusive: 0.3,
-            max_exclusive: 0.85,
+            min_inclusive: 0.25,
+            max_exclusive: 0.55,
           },
         },
       },
@@ -21347,19 +21570,19 @@ public class ModItemGroups {
       {
         type: 'minecraft:canyon',
         config: {
-          probability: 0.06,
+          probability: 0.0,
           y: {
             type: 'minecraft:uniform',
             min_inclusive: { absolute: -46 },
             max_inclusive: { absolute: 292 },
           },
-          yScale: 2.0,
+          yScale: 1.0,
           lava_level: { above_bottom: 0 },
           replaceable: '#mine_cu:cavern_replaceable',
           vertical_rotation: {
             type: 'minecraft:uniform',
-            min_inclusive: -0.125,
-            max_exclusive: 0.125,
+            min_inclusive: -0.1,
+            max_exclusive: 0.1,
           },
           shape: {
             distance_factor: {
@@ -21375,11 +21598,11 @@ public class ModItemGroups {
             thickness: {
               type: 'minecraft:trapezoid',
               min: 0.4,
-              max: 5.0,
-              plateau: 1.8,
+              max: 2.5,
+              plateau: 1.0,
             },
             vertical_radius_center_factor: 0.0,
-            vertical_radius_default_factor: 0.9,
+            vertical_radius_default_factor: 0.8,
             width_smoothness: 3,
           },
         },
@@ -21427,7 +21650,7 @@ public class ModItemGroups {
     },
     spawn_costs: {},
     carvers: {
-      air: ['mine_cu:abyss_cave', 'mine_cu:abyss_cliff_chasm'],
+      air: ['mine_cu:abyss_cave'],
     },
     features: [
       [],
@@ -21436,7 +21659,7 @@ public class ModItemGroups {
       undergroundStructures,
       [],
       [],
-      [],
+      ['mine_cu:cavern_geology_patch'],
       undergroundDecorations,
       [],
       vegetalDecorations,
@@ -21454,7 +21677,7 @@ public class ModItemGroups {
         1383191,
         2770224,
         3624744,
-        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_rare'],
+        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_rare', 'mine_cu:wooden_scaffolding'],
         ['mine_cu:water_pool', 'mine_cu:slate_stalagmite', 'mine_cu:crystal_cluster', 'mine_cu:cavern_trap_patch'],
         ['mine_cu:geotree_dense', 'mine_cu:cavern_flora_dense']
       ),
@@ -21473,7 +21696,7 @@ public class ModItemGroups {
         1184276,
         2438448,
         2765352,
-        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_rare'],
+        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_rare', 'mine_cu:wooden_scaffolding'],
         ['mine_cu:water_pool', 'mine_cu:slate_stalagmite_dense', 'mine_cu:cavern_trap_patch_dense'],
         ['mine_cu:geotree_rare', 'mine_cu:cavern_flora']
       ),
@@ -21492,7 +21715,7 @@ public class ModItemGroups {
         1513241,
         2635824,
         3160620,
-        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_common'],
+        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_common', 'mine_cu:wooden_scaffolding'],
         ['mine_cu:water_pool', 'mine_cu:cavern_trap_patch'],
         ['mine_cu:geotree_rare', 'mine_cu:cavern_flora']
       ),
@@ -21511,9 +21734,9 @@ public class ModItemGroups {
         1183526,
         2246218,
         2637878,
-        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_rare'],
+        ['mine_cu:bedrock_platform', 'mine_cu:bunker_ruins_rare', 'mine_cu:wooden_scaffolding'],
         ['mine_cu:water_pool', 'mine_cu:slate_stalagmite', 'mine_cu:crystal_cluster_dense', 'mine_cu:cavern_trap_patch'],
-        ['mine_cu:geotree_rare', 'mine_cu:cavern_flora_dense']
+        ['mine_cu:geotree_rare', 'mine_cu:cavern_flora']
       ),
       null,
       2
@@ -21581,8 +21804,8 @@ public class ModItemGroups {
               type: 'minecraft:add',
               argument1: {
                 type: 'minecraft:y_clamped_gradient',
-                from_y: 296,
-                to_y: 315,
+                from_y: 292,
+                to_y: 314,
                 from_value: 0.0,
                 to_value: 2.5,
               },
@@ -21590,48 +21813,48 @@ public class ModItemGroups {
                 type: 'minecraft:add',
                 argument1: {
                   type: 'minecraft:mul',
-                  argument1: 0.12,
+                  argument1: 0.22,
                   argument2: {
                     type: 'minecraft:noise',
                     noise: 'mine_cu:abyss_strata',
-                    xz_scale: 0.3,
-                    y_scale: 1.4,
+                    xz_scale: 0.35,
+                    y_scale: 1.75,
                   },
                 },
                 argument2: {
                   type: 'minecraft:add',
                   argument1: {
                     type: 'minecraft:mul',
-                    argument1: 0.15,
+                    argument1: 0.08,
                     argument2: {
                       type: 'minecraft:noise',
                       noise: 'mine_cu:abyss_cliffs',
-                      xz_scale: 0.42,
-                      y_scale: 0.2,
+                      xz_scale: 1.2,
+                      y_scale: 1.2,
                     },
                   },
                   argument2: {
                     type: 'minecraft:min',
                     argument1: {
                       type: 'minecraft:add',
-                      argument1: -0.22,
+                      argument1: 0.24,
                       argument2: {
                         type: 'minecraft:mul',
-                        argument1: 1.2,
+                        argument1: 1.25,
                         argument2: {
                           type: 'minecraft:noise',
                           noise: 'mine_cu:abyss_chambers',
-                          xz_scale: 0.55,
-                          y_scale: 0.72,
+                          xz_scale: 1.05,
+                          y_scale: 1.55,
                         },
                       },
                     },
                     argument2: {
                       type: 'minecraft:add',
-                      argument1: -0.24,
+                      argument1: -0.13,
                       argument2: {
                         type: 'minecraft:mul',
-                        argument1: 1.3,
+                        argument1: 1.45,
                         argument2: {
                           type: 'minecraft:max',
                           argument1: {
@@ -21639,8 +21862,8 @@ public class ModItemGroups {
                             argument: {
                               type: 'minecraft:noise',
                               noise: 'mine_cu:abyss_tunnels_a',
-                              xz_scale: 0.7,
-                              y_scale: 0.5,
+                              xz_scale: 0.95,
+                              y_scale: 1.35,
                             },
                           },
                           argument2: {
@@ -21648,8 +21871,8 @@ public class ModItemGroups {
                             argument: {
                               type: 'minecraft:noise',
                               noise: 'mine_cu:abyss_tunnels_b',
-                              xz_scale: 0.7,
-                              y_scale: 0.5,
+                              xz_scale: 0.95,
+                              y_scale: 1.35,
                             },
                           },
                         },
@@ -21716,8 +21939,17 @@ public class ModItemGroups {
                       biome_is: ['mine_cu:overgrown_cavern'],
                     },
                     then_run: {
-                      type: 'minecraft:block',
-                      result_state: { Name: 'mine_cu:overgrown_slate' },
+                      type: 'minecraft:condition',
+                      if_true: {
+                        type: 'minecraft:noise_threshold',
+                        noise: 'minecraft:vegetation',
+                        min_threshold: 0.28,
+                        max_threshold: 2.0,
+                      },
+                      then_run: {
+                        type: 'minecraft:block',
+                        result_state: { Name: 'mine_cu:overgrown_slate' },
+                      },
                     },
                   },
                   {
